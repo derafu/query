@@ -40,6 +40,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
+use Doctrine\ORM\Query\Parameter as DoctrineParameter;
 use Doctrine\ORM\QueryBuilder as DoctrineORMQueryBuilder;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -87,8 +88,15 @@ final class SmartFilterTest extends TestCase
             $pdo->exec($sql);
         }
         $operators = (new OperatorLoader())->loadFromFile(__DIR__ . '/../../../../../resources/operators.yaml');
-        $parser = new ExpressionParser(new PathParser(), new FilterParser(new OperatorManager($operators)));
-        $this->filter = new SmartFilter(new CompositeExpressionParser($parser), new DoctrineORMQueryBuilderConditionApplier());
+        $pathParser = new PathParser();
+        $filterParser = new FilterParser(new OperatorManager($operators));
+        $parser = new ExpressionParser($pathParser, $filterParser);
+        $this->filter = new SmartFilter(
+            new CompositeExpressionParser($parser),
+            new DoctrineORMQueryBuilderConditionApplier(),
+            $pathParser,
+            $filterParser
+        );
     }
 
     private function builder(): DoctrineORMQueryBuilder
@@ -104,6 +112,20 @@ final class SmartFilterTest extends TestCase
             $this->filter->apply($qb, new QueryNameGenerator(), Customer::class, context: ['parameter' => $parameter]);
             $this->assertSame([['id' => 1], ['id' => 2], ['id' => 4]], $qb->getQuery()->getScalarResult());
         }
+    }
+
+    public function testFieldFilterBindsExpressionPunctuationAsLiteralText(): void
+    {
+        $value = 'Research && Development || Notes ?E';
+        $parameter = (new QueryParameter(property: 'status'))->setValue('=' . $value);
+        $qb = $this->builder();
+        $this->filter->apply($qb, new QueryNameGenerator(), Customer::class, context: ['parameter' => $parameter]);
+
+        $parameters = $qb->getParameters();
+        $this->assertCount(1, $parameters);
+        $boundParameter = $parameters->first();
+        $this->assertInstanceOf(DoctrineParameter::class, $boundParameter);
+        $this->assertSame($value, $boundParameter->getValue());
     }
 
     public function testFullCompositeExpressionIsAcceptedForTheConfiguredProperty(): void
