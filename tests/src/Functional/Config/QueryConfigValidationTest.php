@@ -117,7 +117,7 @@ final class QueryConfigValidationTest extends TestCase
 
         foreach (['innerJoin', 'leftJoin', 'rightJoin', 'crossJoin'] as $key) {
             $cases[$key . ' is not an array'] = [[$key => 'stock'], $key];
-            $cases[$key . ' is a list'] = [[$key => ['stock']], $key];
+            $cases[$key . ' is a list'] = [[$key => ['stock']], $key . '.0'];
             $cases[$key . ' needs a table'] = [[$key => []], $key . '.table'];
             $cases[$key . ' table is not a string'] = [[$key => ['table' => 123]], $key . '.table'];
             $cases[$key . ' alias is not a string'] = [
@@ -160,7 +160,7 @@ final class QueryConfigValidationTest extends TestCase
     public function testJoinRecordsRejectNumericKeys(string $key): void
     {
         $this->expectException(TranslatableInvalidArgumentException::class);
-        $this->expectExceptionMessage('The key "' . $key . '" must be of type map, array given.');
+        $this->expectExceptionMessage('The key "' . $key . '.7" must be of type string key, int given.');
 
         new QueryConfig([
             'table' => 'products',

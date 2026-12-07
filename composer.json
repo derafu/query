@@ -26,7 +26,7 @@
     },
     "require": {
         "php": "^8.5",
-        "symfony/yaml": "^8.0",
+        "symfony/yaml": "^8.2",
         "derafu/translation": "dev-main",
         "derafu/array": "dev-main",
         "derafu/value": "dev-main"
@@ -34,16 +34,16 @@
     "require-dev": {
         "ext-xdebug": "*",
         "friendsofphp/php-cs-fixer": "^3.95",
-        "phpstan/phpstan": "^2.3",
-        "phpunit/phpunit": "^13.4",
-        "doctrine/dbal": "^4.5",
-        "doctrine/orm": "^3.7",
-        "illuminate/database": "^13.34",
+        "phpstan/phpstan": "^2.4",
+        "phpunit/phpunit": "^13.5",
+        "doctrine/dbal": "^4.6",
+        "doctrine/orm": "^3.8",
+        "illuminate/database": "^13.45",
         "api-platform/core": "^4.4",
-        "nikic/php-parser": "^5.9",
-        "phpstan/phpstan-doctrine": "^2.0",
-        "symfony/dependency-injection": "^8.1",
-        "symfony/config": "^8.1"
+        "nikic/php-parser": "^5.10",
+        "phpstan/phpstan-doctrine": "^2.1",
+        "symfony/dependency-injection": "^8.2",
+        "symfony/config": "^8.2"
     },
     "suggest": {
         "doctrine/dbal": "Required to use the Doctrine DBAL SQL engine (DoctrineEngine).",
