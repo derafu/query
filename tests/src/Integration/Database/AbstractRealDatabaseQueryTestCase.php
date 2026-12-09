@@ -83,6 +83,7 @@ abstract class AbstractRealDatabaseQueryTestCase extends TestCase
     {
         $this->connection = static::$server->database();
         $config = ORMSetup::createConfig(false, null, new ArrayCachePool());
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new AttributeDriver([__DIR__ . '/../Bridge/DoctrineORM/Entity']));
         $config->enableNativeLazyObjects(true);
         $this->em = new EntityManager($this->connection, $config);

@@ -14,7 +14,7 @@ namespace Derafu\Query\Bridge;
 
 use Derafu\Query\Bridge\Contract\QueryBuilderConditionApplierInterface;
 use Derafu\Query\Bridge\DoctrineORM\Dql\MySqlBinaryStringFunction;
-use Derafu\Query\Bridge\DoctrineORM\NumericComparisonType;
+use Derafu\Query\Bridge\DoctrineORM\Dql\NumericComparisonFunction;
 use Derafu\Query\Bridge\Exception\UnsupportedOperatorException;
 use Derafu\Query\Builder\AliasScope;
 use Derafu\Query\Filter\CompositeCondition;
@@ -32,7 +32,6 @@ use Doctrine\DBAL\Platforms\OraclePlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Platforms\SQLServerPlatform;
-use Doctrine\DBAL\Types\Type;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\ORM\Query\Lexer;
@@ -90,11 +89,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
 
         $queryBuilder->andWhere($compiled['sql']);
         foreach ($compiled['parameters'] as $name => $value) {
-            $type = $compiled['types'][$name] ?? null;
-            if ($type === NumericComparisonType::class && !Type::hasType($type)) {
-                Type::addType($type, NumericComparisonType::class);
-            }
-            $queryBuilder->setParameter($name, $value, $type);
+            $queryBuilder->setParameter($name, $value);
         }
     }
 
@@ -132,6 +127,10 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
      */
     private function configureDqlFunctions(DoctrineORMQueryBuilder $qb): void
     {
+        $qb->getEntityManager()->getConfiguration()->addCustomNumericFunction(
+            'DERAFU_NUMERIC',
+            NumericComparisonFunction::class
+        );
         if ($this->resolveDriver($qb) === 'mysql') {
             $qb->getEntityManager()->getConfiguration()->addCustomStringFunction(
                 'DERAFU_MYSQL_BINARY_STRING',
@@ -185,7 +184,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
      * Recursively builds DQL for a condition tree, dispatching EXISTS paths to
      * buildExistsDql() and regular conditions through qualifyPaths() + SQL builder.
      *
-     * @return array{sql: string, parameters: array<string, mixed>, types?: array<string, string>}
+     * @return array{sql: string, parameters: array<string, mixed>}
      */
     private function buildDql(
         DoctrineORMQueryBuilder $qb,
@@ -196,15 +195,13 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
         if ($condition instanceof CompositeConditionInterface) {
             $parts = [];
             $parameters = [];
-            $types = [];
             foreach ($condition->getConditions() as $sub) {
                 $result = $this->buildDql($qb, $sub, $rootAlias, $aliasScope);
                 $parts[] = $result['sql'];
                 $parameters = array_merge($parameters, $result['parameters']);
-                $types = array_merge($types, $result['types'] ?? []);
             }
             $sql = '(' . implode(' ' . $condition->getType() . ' ', $parts) . ')';
-            return ['sql' => $sql, 'parameters' => $parameters, 'types' => $types];
+            return ['sql' => $sql, 'parameters' => $parameters];
         }
 
         if ($this->readSegmentOptions($condition->getPath()->getFirstSegment())->getString('subquery') === 'exists') {
@@ -224,7 +221,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
      * Collection emptiness uses SIZE(); single-valued associations use EXISTS().
      * Column filter → correlated EXISTS() DQL subquery via entity metadata.
      *
-     * @return array{sql: string, parameters: array<string, mixed>, types?: array<string, string>}
+     * @return array{sql: string, parameters: array<string, mixed>}
      */
     private function buildExistsDql(
         DoctrineORMQueryBuilder $qb,
@@ -314,7 +311,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
      * operators share a DQL-compatible aggregate expression.
      *
      * @param list<SegmentInterface> $associationSegments
-     * @return array{sql: string, parameters: array<string, mixed>, types?: array<string, string>}
+     * @return array{sql: string, parameters: array<string, mixed>}
      */
     private function buildAggregateScalarDql(
         DoctrineORMQueryBuilder $qb,
@@ -372,7 +369,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
         $resultType = $this->resolveAggregateResultType($qb, $associationSegments, $funcName, $funcArg);
         $operator = $condition->getFilter()->getOperator();
         $effective = $operator->getBaseOperator() ?? $operator;
-        $types = [];
+        $numeric = [];
         if (in_array($effective->getType(), ['standard', 'list', 'range'], true)
             && in_array($resultType, [Types::SMALLINT, Types::INTEGER, Types::BIGINT, Types::DECIMAL, Types::NUMBER, Types::SMALLFLOAT, Types::FLOAT], true)
         ) {
@@ -389,7 +386,7 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
                         'value' => $condition->getFilter()->getValue() ?? '',
                     ]);
                 }
-                $types[$name] = NumericComparisonType::class;
+                $numeric[] = $name;
             }
         }
 
@@ -401,10 +398,21 @@ final class DoctrineORMQueryBuilderConditionApplier implements QueryBuilderCondi
             ]);
         }
 
+        // The numeric operands are compared as numbers (DERAFU_NUMERIC), and
+        // bound as text so that they keep their precision. Every placeholder is
+        // in the map, so one name that starts another (:p1 and :p10) is never
+        // replaced inside it: strtr() takes the longest key first.
+        $placeholders = [];
+        foreach (array_keys($compParams) as $name) {
+            $placeholders[':' . $name] = in_array($name, $numeric, true)
+                ? 'DERAFU_NUMERIC(:' . $name . ')'
+                : ':' . $name;
+        }
+        $finalSql = strtr($finalSql, $placeholders);
+
         return [
             'sql' => 'EXISTS (' . $dqlSubquery . ' HAVING ' . $finalSql . ')',
             'parameters' => $compParams,
-            'types' => $types,
         ];
     }
 

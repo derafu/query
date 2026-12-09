@@ -12,7 +12,7 @@ declare(strict_types=1);
 
 namespace Derafu\TestsQuery\Integration\Bridge\DoctrineORM;
 
-use Derafu\Query\Bridge\DoctrineORM\NumericComparisonType;
+use Derafu\Query\Bridge\DoctrineORM\Dql\NumericComparisonFunction;
 use Derafu\Query\Bridge\DoctrineORMQueryBuilderConditionApplier;
 use Derafu\Query\Bridge\Exception\UnsupportedOperatorException;
 use Derafu\Query\Builder\AliasScope;
@@ -37,12 +37,6 @@ use Derafu\TestsQuery\Integration\Bridge\DoctrineORM\Entity\Association\Regional
 use Derafu\TestsQuery\Integration\Bridge\DoctrineORM\Entity\Association\Team;
 use Derafu\Translation\Exception\Logic\TranslatableInvalidArgumentException;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Platforms\AbstractPlatform;
-use Doctrine\DBAL\Platforms\MySQLPlatform;
-use Doctrine\DBAL\Platforms\OraclePlatform;
-use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
-use Doctrine\DBAL\Platforms\SQLServerPlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
@@ -54,7 +48,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(AliasScope::class)]
 #[CoversClass(DoctrineORMQueryBuilderConditionApplier::class)]
-#[CoversClass(NumericComparisonType::class)]
+#[CoversClass(NumericComparisonFunction::class)]
 #[UsesClass(UnsupportedOperatorException::class)]
 #[UsesClass(SqlBuilderWhere::class)]
 #[UsesClass(SqlQuery::class)]
@@ -78,6 +72,7 @@ class DoctrineORMAssociationSubqueryTest extends TestCase
     protected function setUp(): void
     {
         $config = ORMSetup::createConfig(false, null, new ArrayCachePool());
+        $config->setUseSchemaEditorApi(true);
         $config->setMetadataDriverImpl(new AttributeDriver([__DIR__ . '/Entity/Association']));
         $config->enableNativeLazyObjects(true);
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config);
@@ -206,10 +201,28 @@ class DoctrineORMAssociationSubqueryTest extends TestCase
 
         $this->assertCount(1, $qb->getParameters());
         foreach ($qb->getParameters() as $parameter) {
-            $this->assertSame($threshold, $parameter->getValue());
-            $this->assertSame(NumericComparisonType::class, $parameter->getType());
+            $this->assertSame($threshold, $parameter->getValue(), 'The operand is bound as the text it was given.');
         }
+        $this->assertStringContainsString('DERAFU_NUMERIC(:', $qb->getDQL());
+        $sql = $qb->getQuery()->getSQL();
+        $this->assertIsString($sql);
+        $this->assertStringContainsString('CAST(? AS NUMERIC)', $sql);
         $this->assertSame([], $qb->getQuery()->getSingleColumnResult());
+    }
+
+    public function testEachNumericOperandOfAListIsMarkedOnceEvenWhenOneNameStartsAnother(): void
+    {
+        // Eleven operands: the name of the first one starts the name of the tenth.
+        $qb = $this->em->createQueryBuilder()->select('root.accountKey')->from(Account::class, 'root');
+        (new DoctrineORMQueryBuilderConditionApplier())->apply($qb, $this->parser->parse('___teams__COUNT(*)?in:' . implode(',', range(1, 11))));
+
+        $dql = $qb->getDQL();
+        $this->assertCount(11, $qb->getParameters());
+        foreach ($qb->getParameters() as $parameter) {
+            $this->assertSame(1, substr_count($dql, 'DERAFU_NUMERIC(:' . $parameter->getName() . ')'), $parameter->getName());
+        }
+        $this->assertStringNotContainsString('DERAFU_NUMERIC(DERAFU_NUMERIC(', $dql);
+        $this->assertSame(['a', 'b'], $qb->getQuery()->getSingleColumnResult());
     }
 
     public function testCompositeConditionsKeepEachAggregateParameterType(): void
@@ -224,20 +237,37 @@ class DoctrineORMAssociationSubqueryTest extends TestCase
         $this->assertSame(['a'], $qb->getQuery()->getSingleColumnResult());
     }
 
-    /** @return iterable<string, array{AbstractPlatform, string}> */
+    /**
+     * The connection of each platform (it is not opened: the version is given)
+     * and whether the numeric operand is cast to NUMERIC there.
+     *
+     * @return iterable<string, array{array{driver: 'pdo_sqlite'|'pdo_pgsql'|'pdo_mysql'|'pdo_sqlsrv'|'oci8', memory?: bool, serverVersion?: string}, bool}>
+     */
     public static function numericPlatforms(): iterable
     {
-        yield 'sqlite' => [new SQLitePlatform(), 'CAST(? AS NUMERIC)'];
-        yield 'postgresql' => [new PostgreSQLPlatform(), 'CAST(? AS NUMERIC)'];
-        yield 'mysql' => [new MySQLPlatform(), '?'];
-        yield 'sql server' => [new SQLServerPlatform(), '?'];
-        yield 'oracle' => [new OraclePlatform(), '?'];
+        yield 'sqlite' => [['driver' => 'pdo_sqlite', 'memory' => true], true];
+        yield 'postgresql' => [['driver' => 'pdo_pgsql', 'serverVersion' => '16.0'], true];
+        yield 'mysql' => [['driver' => 'pdo_mysql', 'serverVersion' => '8.4.0'], false];
+        yield 'sql server' => [['driver' => 'pdo_sqlsrv', 'serverVersion' => '16.00.1000'], false];
+        yield 'oracle' => [['driver' => 'oci8', 'serverVersion' => '19.0'], false];
     }
 
+    /**
+     * @param array{driver: 'pdo_sqlite'|'pdo_pgsql'|'pdo_mysql'|'pdo_sqlsrv'|'oci8', memory?: bool, serverVersion?: string} $connection
+     */
     #[DataProvider('numericPlatforms')]
-    public function testNumericBindingUsesThePlatformRepresentation(AbstractPlatform $platform, string $expected): void
+    public function testANumericOperandIsComparedAsANumberWhereThePlatformNeedsIt(array $connection, bool $cast): void
     {
-        $this->assertSame($expected, (new NumericComparisonType())->convertToDatabaseValueSQL('?', $platform));
+        $config = $this->em->getConfiguration();
+        $em = new EntityManager(DriverManager::getConnection($connection, $config), $config);
+        $qb = $em->createQueryBuilder()->select('root.accountKey')->from(Account::class, 'root');
+        (new DoctrineORMQueryBuilderConditionApplier())->apply($qb, $this->parser->parse('___teams__SUM(score)?>1.5'));
+
+        $sql = $qb->getQuery()->getSQL();
+
+        $this->assertIsString($sql);
+        $this->assertStringContainsString('HAVING', $sql);
+        $this->assertSame($cast, str_contains($sql, 'CAST(? AS NUMERIC)'));
     }
 
     /** @return iterable<string, array{bool, bool}> */

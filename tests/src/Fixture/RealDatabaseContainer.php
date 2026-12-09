@@ -113,7 +113,7 @@ final class RealDatabaseContainer
         $parameters['dbname'] = 'query_' . bin2hex(random_bytes(8));
         $admin = DriverManager::getConnection($this->parameters);
         try {
-            $admin->executeStatement('CREATE DATABASE ' . $admin->quoteIdentifier($parameters['dbname']));
+            $admin->executeStatement('CREATE DATABASE ' . $admin->quoteSingleIdentifier($parameters['dbname']));
         } finally {
             $admin->close();
         }
@@ -128,7 +128,7 @@ final class RealDatabaseContainer
         $admin = DriverManager::getConnection($this->parameters);
         try {
             if ($database !== null && str_starts_with($database, 'query_') && $database !== 'query_tests') {
-                $admin->executeStatement('DROP DATABASE ' . $admin->quoteIdentifier($database));
+                $admin->executeStatement('DROP DATABASE ' . $admin->quoteSingleIdentifier($database));
             }
         } finally {
             $admin->close();

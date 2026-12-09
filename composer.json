@@ -39,7 +39,7 @@
         "doctrine/dbal": "^4.6",
         "doctrine/orm": "^3.8",
         "illuminate/database": "^13.45",
-        "api-platform/core": "^4.4",
+        "api-platform/core": "^5.0",
         "nikic/php-parser": "^5.10",
         "phpstan/phpstan-doctrine": "^2.1",
         "symfony/dependency-injection": "^8.2",

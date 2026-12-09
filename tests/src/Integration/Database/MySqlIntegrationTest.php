@@ -14,7 +14,7 @@ namespace Derafu\TestsQuery\Integration\Database;
 
 use Derafu\Query\Bridge\DoctrineDBALQueryBuilderConditionApplier;
 use Derafu\Query\Bridge\DoctrineORM\Dql\MySqlBinaryStringFunction;
-use Derafu\Query\Bridge\DoctrineORM\NumericComparisonType;
+use Derafu\Query\Bridge\DoctrineORM\Dql\NumericComparisonFunction;
 use Derafu\Query\Bridge\DoctrineORMQueryBuilderConditionApplier;
 use Derafu\Query\Bridge\Exception\UnsupportedOperatorException;
 use Derafu\Query\Bridge\Illuminate\CompiledExpression;
@@ -48,7 +48,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(CompiledExpression::class)]
 #[CoversClass(IlluminateQueryBuilderConditionApplier::class)]
 #[CoversClass(DoctrineDBALQueryBuilderConditionApplier::class)]
-#[CoversClass(NumericComparisonType::class)]
+#[CoversClass(NumericComparisonFunction::class)]
 #[CoversClass(MySqlBinaryStringFunction::class)]
 #[CoversClass(DoctrineORMQueryBuilderConditionApplier::class)]
 #[CoversClass(UnsupportedOperatorException::class)]

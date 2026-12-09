@@ -13,7 +13,7 @@ declare(strict_types=1);
 namespace Derafu\TestsQuery\Integration\Bridge\DoctrineORM;
 
 use Derafu\Array\ArrayReader;
-use Derafu\Query\Bridge\DoctrineORM\NumericComparisonType;
+use Derafu\Query\Bridge\DoctrineORM\Dql\NumericComparisonFunction;
 use Derafu\Query\Bridge\DoctrineORMQueryBuilderConditionApplier;
 use Derafu\Query\Bridge\Exception\UnsupportedOperatorException;
 use Derafu\Query\Builder\AliasScope;
@@ -42,17 +42,19 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\QueryBuilder as DoctrineORMQueryBuilder;
+use InvalidArgumentException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SortDirection;
 use stdClass;
 use Throwable;
 
 #[UsesClass(AliasScope::class)]
 #[CoversClass(DoctrineORMQueryBuilderConditionApplier::class)]
-#[UsesClass(NumericComparisonType::class)]
+#[UsesClass(NumericComparisonFunction::class)]
 #[UsesClass(UnsupportedOperatorException::class)]
 #[UsesClass(SqlBuilderWhere::class)]
 #[UsesClass(SqlQuery::class)]
@@ -496,6 +498,12 @@ class DoctrineORMQueryBuilderSqliteTest extends TestCase
         if ($config->hasValue('orderBy')) {
             $first = true;
             foreach ($config->requireMapOf('orderBy', ValueType::string()) as $column => $direction) {
+                // The fixtures write the direction as in SQL.
+                $direction = match (strtoupper($direction)) {
+                    'ASC' => SortDirection::Ascending,
+                    'DESC' => SortDirection::Descending,
+                    default => throw new InvalidArgumentException('Invalid sort direction "' . $direction . '" in the fixture.'),
+                };
                 if ($first) {
                     $qb->orderBy($column, $direction);
                     $first = false;
