@@ -106,6 +106,8 @@ return [
         'No se pudo sanitizar el identificador SQL: {error}',
     'Failed to substitute aggregate DQL subquery: {error}' =>
         'No se pudo sustituir la subconsulta DQL agregada: {error}',
+    'The sort field {field} is not a field of {resource}.' =>
+        'El campo de orden {field} no es un campo de {resource}.',
     'List delimiter cannot be empty.' =>
         'El delimitador de listas no puede estar vacío.',
     'Casting rule "{rule}" requires a string, but a previous rule produced an array.' =>
